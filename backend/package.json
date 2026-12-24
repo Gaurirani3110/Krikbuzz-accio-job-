@@ -5,7 +5,11 @@
   "main": "src/index.js",
   "scripts": {
     "dev": "node --watch src/index.js",
-    "start": "node src/index.js"
+    "start": "node src/index.js",
+    "test": "node --test test/unit.test.js",
+    "test:contract": "node --test test/contract.test.js",
+    "test:all": "node --test test/unit.test.js test/contract.test.js",
+    "verify:redis": "node scripts/verify-redis-fanout.mjs"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
@@ -14,6 +18,8 @@
     "express": "^4.21.2",
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.9.5",
+    "redis": "^4.7.0",
+    "web-push": "^3.6.7",
     "ws": "^8.18.0"
   }
 }

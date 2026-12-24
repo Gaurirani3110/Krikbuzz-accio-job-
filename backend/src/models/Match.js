@@ -32,6 +32,8 @@ const matchSchema = new mongoose.Schema({
   nextBatterIndex: { type: Number, default: 2 },
   bowlerIndex: { type: Number, default: 0 },
   lastSeq: { type: Number, default: 0 },
+  cycle: { type: Number, default: 0 },
+  lastResetAt: { type: Date, default: null },
 }, { timestamps: true });
 
 export const Match = mongoose.model('Match', matchSchema);

@@ -2,83 +2,153 @@ import { Match } from '../models/Match.js';
 import { Delivery } from '../models/Delivery.js';
 import { Prediction } from '../models/Prediction.js';
 import { User } from '../models/User.js';
+import { ChatMessage } from '../models/ChatMessage.js';
+import { InningsSummary } from '../models/InningsSummary.js';
 import { config } from '../config.js';
 
-const DEMO_TEAMS = {
-  teamA: { name: 'India', shortName: 'IND', color: '#1e40af', logo: 'https://flagcdn.com/w80/in.png' },
-  teamB: { name: 'Australia', shortName: 'AUS', color: '#b45309', logo: 'https://flagcdn.com/w80/au.png' },
+export const DEMO_TEAMS = {
+  teamA: { name: 'India', shortName: 'IND', color: '#1c7c54', logo: '/teams/ind.svg' },
+  teamB: { name: 'Australia', shortName: 'AUS', color: '#ffd447', logo: '/teams/aus.svg' },
 };
 
-const PLAYERS = {
+export const PLAYERS = {
   IND: {
-    batters: ['Rohit Sharma','Shubman Gill','Virat Kohli','Suryakumar Yadav','Rishabh Pant','Hardik Pandya','Ravindra Jadeja','Axar Patel'],
-    bowlers: ['Jasprit Bumrah','Mohammed Siraj','Kuldeep Yadav','Arshdeep Singh'],
+    batters: [
+      'Rohit Sharma', 'Shubman Gill', 'Virat Kohli', 'Suryakumar Yadav',
+      'Rishabh Pant', 'Hardik Pandya', 'Ravindra Jadeja', 'Axar Patel',
+      'KL Rahul', 'Washington Sundar', 'Rinku Singh',
+    ],
+    bowlers: ['Jasprit Bumrah', 'Mohammed Siraj', 'Kuldeep Yadav', 'Arshdeep Singh'],
   },
   AUS: {
-    batters: ['Travis Head','David Warner','Mitchell Marsh','Steve Smith','Glenn Maxwell','Marcus Stoinis','Tim David','Matthew Wade'],
-    bowlers: ['Mitchell Starc','Pat Cummins','Josh Hazlewood','Adam Zampa'],
+    batters: [
+      'Travis Head', 'David Warner', 'Mitchell Marsh', 'Steve Smith',
+      'Glenn Maxwell', 'Marcus Stoinis', 'Tim David', 'Matthew Wade',
+      'Cameron Green', 'Alex Carey', 'Nathan Ellis',
+    ],
+    bowlers: ['Mitchell Starc', 'Pat Cummins', 'Josh Hazlewood', 'Adam Zampa'],
   },
 };
 
-export async function ensureDemoMatch() {
-  let match = await Match.findOne({ matchId: config.demoMatchId });
-  if (match) return match;
-  match = await Match.create({
-    matchId: config.demoMatchId,
-    format: 'T20',
-    status: 'live',
-    isDemo: true,
-    venue: 'Krikbuzz Arena, Mumbai',
-    startTime: new Date(),
-    teamA: DEMO_TEAMS.teamA,
-    teamB: DEMO_TEAMS.teamB,
+export const BUCKETS = ['0-5', '6-10', '11+'];
+
+export function bucketForRuns(runs) {
+  if (runs <= 5) return '0-5';
+  if (runs <= 10) return '6-10';
+  return '11+';
+}
+
+export function pointsForPrediction(predicted, actualBucket) {
+  if (predicted === actualBucket) return 10;
+  const diff = Math.abs(BUCKETS.indexOf(predicted) - BUCKETS.indexOf(actualBucket));
+  return diff === 1 ? 3 : 0;
+}
+
+function initialScore() {
+  return {
+    IND: { runs: 0, wickets: 0, overs: '0.0', runRate: 0 },
+    AUS: { runs: 0, wickets: 0, overs: '0.0', runRate: 0 },
+  };
+}
+
+function initialFields() {
+  return {
     innings: 1,
+    status: 'live',
     battingTeam: 'IND',
     bowlingTeam: 'AUS',
-    oversLimit: 20,
+    target: null,
+    result: null,
     currentOver: 0,
     currentBallInOver: 0,
-    score: {
-      IND: { runs: 0, wickets: 0, overs: '0.0', runRate: 0 },
-      AUS: { runs: 0, wickets: 0, overs: '0.0', runRate: 0 },
-    },
     striker: PLAYERS.IND.batters[0],
     nonStriker: PLAYERS.IND.batters[1],
     bowler: PLAYERS.AUS.bowlers[0],
     nextBatterIndex: 2,
     bowlerIndex: 0,
-    lastSeq: 0,
-    series: 'Krikbuzz Live Demo Series',
-  });
-  return match;
+  };
 }
 
-export async function resetDemoMatch() {
-  const id = config.demoMatchId;
-  await Delivery.deleteMany({ matchId: id });
-  await Prediction.deleteMany({ matchId: id });
-  await Match.deleteOne({ matchId: id });
-  // chat messages can remain or be cleared; clear for a clean demo loop
-  try { const { ChatMessage } = await import('../models/ChatMessage.js'); await ChatMessage.deleteMany({ matchId: id }); } catch {}
-  return ensureDemoMatch();
+export async function ensureDemoMatch() {
+  let match = await Match.findOne({ matchId: config.demoMatchId });
+  if (match) return match;
+  try {
+    match = await Match.create({
+      matchId: config.demoMatchId,
+      format: 'T20',
+      isDemo: true,
+      venue: 'Krikbuzz Arena, Mumbai',
+      startTime: new Date(),
+      teamA: DEMO_TEAMS.teamA,
+      teamB: DEMO_TEAMS.teamB,
+      oversLimit: 20,
+      score: initialScore(),
+      lastSeq: 0,
+      cycle: 0,
+      series: 'Krikbuzz Live Demo Series',
+      ...initialFields(),
+    });
+    return match;
+  } catch (e) {
+    // Another instance may have created it at the same moment.
+    if (e?.code === 11000) return Match.findOne({ matchId: config.demoMatchId });
+    throw e;
+  }
+}
+
+/**
+ * Reset the demo match in place. Seq never goes back. Old deliveries,
+ * predictions, chat and summaries are removed so the new loop starts clean.
+ */
+export async function resetDemoMatch(matchArg = null) {
+  const matchId = config.demoMatchId;
+  let match = matchArg || await Match.findOne({ matchId });
+  if (!match) match = await ensureDemoMatch();
+  const lastDelivery = await Delivery.findOne({ matchId }).sort({ seq: -1 }).lean();
+  const oldLastSeq = Math.max(Number(match.lastSeq || 0), Number(lastDelivery?.seq || 0));
+  await Promise.all([
+    Delivery.deleteMany({ matchId }),
+    Prediction.deleteMany({ matchId }),
+    ChatMessage.deleteMany({ matchId }),
+    InningsSummary.deleteMany({ matchId }),
+  ]);
+  const resetAt = new Date();
+  Object.assign(match, initialFields(), {
+    score: initialScore(),
+    lastSeq: oldLastSeq,
+    cycle: Number(match.cycle || 0) + 1,
+    lastResetAt: resetAt,
+  });
+  match.markModified('score');
+  await match.save();
+  return { match, oldLastSeq, resetAt };
 }
 
 function isLegal(extraType) {
   return extraType !== 'wide' && extraType !== 'noball';
 }
-function oversStr(legalBalls) { return `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`; }
-function runRate(runs, legalBalls) { return legalBalls === 0 ? 0 : Number(((runs / legalBalls) * 6).toFixed(2)); }
+
+function oversStr(legalBalls) {
+  return `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`;
+}
+
+function runRate(runs, legalBalls) {
+  return legalBalls === 0 ? 0 : Number(((runs / legalBalls) * 6).toFixed(2));
+}
 
 function pickOutcome(wickets) {
   const r = Math.random();
-  if (r < 0.05 && wickets < 9) {
-    return { isWicket: true, runsOffBat: 0, extras: 0, extraType: null, wicketType: ['caught','bowled','lbw','caught behind','run out'][Math.floor(Math.random()*5)] };
+  if (r < 0.055 && wickets < 10) {
+    return {
+      isWicket: true, runsOffBat: 0, extras: 0, extraType: null,
+      wicketType: ['caught', 'bowled', 'lbw', 'caught behind', 'run out'][Math.floor(Math.random() * 5)],
+    };
   }
-  if (r < 0.10) {
+  if (r < 0.105) {
     const wide = Math.random() < 0.6;
     return { isWicket: false, runsOffBat: 0, extras: 1, extraType: wide ? 'wide' : 'noball', wicketType: null };
   }
-  const runs = [0,0,0,1,1,1,1,2,2,3,4,4,4,6][Math.floor(Math.random()*14)];
+  const runs = [0, 0, 0, 1, 1, 1, 1, 2, 2, 3, 4, 4, 4, 6][Math.floor(Math.random() * 14)];
   return { isWicket: false, runsOffBat: runs, extras: 0, extraType: null, wicketType: null };
 }
 
@@ -92,19 +162,14 @@ function makeCommentary(ball) {
   return `${ball.runsOffBat} run(s). ${ball.striker} works it away.`;
 }
 
-async function scorePredictions(matchId, innings, over) {
+export async function scorePredictions(matchId, innings, over) {
   const balls = await Delivery.find({ matchId, innings, over }).lean();
-  if (!balls.length) return;
-  const actualRuns = balls.reduce((s,b)=>s + (b.totalRuns||0), 0);
-  const actualBucket = actualRuns <= 5 ? '0-5' : actualRuns <= 10 ? '6-10' : '11+';
+  if (!balls.length) return 0;
+  const actualRuns = balls.reduce((s, b) => s + (b.totalRuns || 0), 0);
+  const actualBucket = bucketForRuns(actualRuns);
   const preds = await Prediction.find({ matchId, innings, over, status: 'locked' });
   for (const p of preds) {
-    let points = 0;
-    if (p.bucket === actualBucket) points = 10;
-    else {
-      const order = ['0-5','6-10','11+'];
-      if (Math.abs(order.indexOf(p.bucket) - order.indexOf(actualBucket)) === 1) points = 3;
-    }
+    const points = pointsForPrediction(p.bucket, actualBucket);
     p.status = 'scored';
     p.pointsAwarded = points;
     p.actualRuns = actualRuns;
@@ -112,6 +177,7 @@ async function scorePredictions(matchId, innings, over) {
     await p.save();
     if (points > 0) await User.updateOne({ _id: p.userId }, { $inc: { points } });
   }
+  return preds.length;
 }
 
 async function endInningsOrMatch(match) {
@@ -140,29 +206,64 @@ async function endInningsOrMatch(match) {
     match.currentBallInOver = 0;
     match.status = 'live';
     if (!match.score[newBat]) match.score[newBat] = { runs: 0, wickets: 0, overs: '0.0', runRate: 0 };
+    match.markModified('score');
     await match.save();
-  } else {
-    const a = match.teamA.shortName;
-    const b = match.teamB.shortName;
-    const ra = match.score?.[a]?.runs || 0;
-    const rb = match.score?.[b]?.runs || 0;
-    let result = 'Match tied';
-    if (ra > rb) result = `${a} won by ${ra - rb} runs`;
-    if (rb > ra) {
-      const wktsLeft = 10 - (match.score?.[b]?.wickets || 0);
-      result = `${b} won by ${wktsLeft} wickets`;
-    }
-    match.status = 'completed';
-    match.result = result;
-    await match.save();
+    return { inningsEnded: 1, matchEnded: false };
   }
+
+  const a = match.teamA.shortName;
+  const b = match.teamB.shortName;
+  const ra = match.score?.[a]?.runs || 0;
+  const rb = match.score?.[b]?.runs || 0;
+  let result = 'Match tied';
+  if (ra > rb) result = `${a} won by ${ra - rb} runs`;
+  if (rb > ra) {
+    const wktsLeft = Math.max(1, 10 - (match.score?.[b]?.wickets || 0));
+    result = `${b} won by ${wktsLeft} wickets`;
+  }
+  match.status = 'completed';
+  match.result = result;
+  await match.save();
+  return { inningsEnded: 2, matchEnded: true };
 }
 
-export async function generateNextBall(match) {
+function inningsIsOver(match, legalBalls, wickets, runs) {
+  if (wickets >= 10) return true;
+  if (legalBalls >= (match.oversLimit || 20) * 6) return true;
+  if (match.innings === 2 && match.target != null && runs >= match.target) return true;
+  return false;
+}
+
+/**
+ * Generate the next ball. It never leaves a tick empty:
+ * - If a demo match is completed, it resets in place and generates ball 1.
+ * - If the current innings has ended, it moves to the next innings (or resets)
+ *   and still generates the next ball.
+ */
+export async function generateNextBall(matchArg, { allowReset = false, onReset = null } = {}) {
+  let match = matchArg;
   if (!match) return null;
+
   if (match.status === 'completed') {
-    if (match.isDemo) return { reset: true };
-    return null;
+    if (!allowReset) return null;
+    const info = await resetDemoMatch(match);
+    match = info.match;
+    if (onReset) onReset(info);
+  }
+
+  // Normalise any pending innings transition before generating the next ball.
+  for (let guard = 0; guard < 3; guard++) {
+    const innBalls = await Delivery.find({ matchId: match.matchId, innings: match.innings }).lean();
+    const legalBalls = innBalls.filter(b => isLegal(b.extraType)).length;
+    const sc = match.score?.[match.battingTeam] || {};
+    if (!inningsIsOver(match, legalBalls, sc.wickets || 0, sc.runs || 0)) break;
+    const end = await endInningsOrMatch(match);
+    if (end.matchEnded) {
+      if (!allowReset) return null;
+      const info = await resetDemoMatch(match);
+      match = info.match;
+      if (onReset) onReset(info);
+    }
   }
 
   const matchId = match.matchId;
@@ -172,24 +273,20 @@ export async function generateNextBall(match) {
   const batters = (PLAYERS[batting] || PLAYERS.IND).batters;
   const bowlers = (PLAYERS[bowling] || PLAYERS.AUS).bowlers;
 
-  // count legal balls for current innings from stored deliveries (source of truth)
   const innBalls = await Delivery.find({ matchId, innings }).lean();
   const legalBallsSoFar = innBalls.filter(b => isLegal(b.extraType)).length;
   const score = match.score?.[batting] || { runs: 0, wickets: 0, overs: '0.0', runRate: 0 };
   const wickets = score.wickets || 0;
 
-  if (legalBallsSoFar >= match.oversLimit * 6 || wickets >= 10) {
-    await endInningsOrMatch(match);
+  if (legalBallsSoFar >= (match.oversLimit || 20) * 6 || wickets >= 10) {
     return null;
   }
 
-  const last = await Delivery.findOne({ matchId }).sort({ seq: -1 }).lean();
-  const seq = (last?.seq || 0) + 1;
+  const seq = Number(match.lastSeq || 0) + 1;
   const overIndex = Math.floor(legalBallsSoFar / 6);
   const ballInOver = (legalBallsSoFar % 6) + 1;
 
   let outcome = pickOutcome(wickets);
-  if (outcome.isWicket && wickets >= 9) outcome = { isWicket:false, runsOffBat:0, extras:0, extraType:null, wicketType:null };
 
   const striker = match.striker || batters[0];
   const nonStriker = match.nonStriker || batters[1];
@@ -221,16 +318,21 @@ export async function generateNextBall(match) {
     commentary: '',
     aiCommentary: null,
     timestamp: new Date(),
-    scoreAfter: { runs: newRuns, wickets: newWickets, overs: newOvers, runRate: newRR, battingTeam: batting, innings },
+    scoreAfter: {
+      runs: newRuns, wickets: newWickets, overs: newOvers, runRate: newRR,
+      battingTeam: batting, innings,
+    },
     milestone: null,
   };
   ballDoc.commentary = makeCommentary(ballDoc);
 
-  // milestone detection based on stored data context
-  if (ballDoc.isWicket) ballDoc.milestone = { type: 'wicket', title: 'WICKET!', message: `${striker} is out. ${batting} ${newRuns}/${newWickets}`, player: striker };
-  else {
-    // detect 50/100 by batter runs including this ball
-    const prevRuns = innBalls.filter(b => b.striker === striker).reduce((s,b)=>s + (b.runsOffBat||0), 0);
+  if (ballDoc.isWicket) {
+    ballDoc.milestone = {
+      type: 'wicket', title: 'WICKET!',
+      message: `${striker} is out. ${batting} ${newRuns}/${newWickets}`, player: striker,
+    };
+  } else {
+    const prevRuns = innBalls.filter(b => b.striker === striker).reduce((s, b) => s + (b.runsOffBat || 0), 0);
     const post = prevRuns + (ballDoc.runsOffBat || 0);
     if (prevRuns < 50 && post >= 50) ballDoc.milestone = { type: 'fifty', title: 'FIFTY!', message: `${striker} reaches 50!`, player: striker };
     if (prevRuns < 100 && post >= 100) ballDoc.milestone = { type: 'hundred', title: 'HUNDRED!', message: `${striker} reaches 100!`, player: striker };
@@ -238,17 +340,20 @@ export async function generateNextBall(match) {
 
   await Delivery.create(ballDoc);
 
-  // update match state
   let nextStriker = striker;
   let nextNonStriker = nonStriker;
   let nextBatterIndex = match.nextBatterIndex || 2;
   let bowlerIndex = match.bowlerIndex || 0;
 
   if (ballDoc.isWicket) {
-    if (nextBatterIndex < batters.length) { nextStriker = batters[nextBatterIndex]; nextBatterIndex++; }
-  } else {
-    const odd = (ballDoc.runsOffBat || 0) % 2 === 1;
-    if (odd) [nextStriker, nextNonStriker] = [nextNonStriker, nextStriker];
+    if (nextBatterIndex < batters.length) {
+      nextStriker = batters[nextBatterIndex];
+      nextBatterIndex += 1;
+    } else {
+      nextStriker = null;
+    }
+  } else if ((ballDoc.runsOffBat || 0) % 2 === 1) {
+    [nextStriker, nextNonStriker] = [nextNonStriker, nextStriker];
   }
 
   let overCompleted = false;
@@ -258,7 +363,10 @@ export async function generateNextBall(match) {
     bowlerIndex = (bowlerIndex + 1) % bowlers.length;
   }
 
-  match.score = { ...(match.score || {}), [batting]: { runs: newRuns, wickets: newWickets, overs: newOvers, runRate: newRR } };
+  match.score = {
+    ...(match.score || {}),
+    [batting]: { runs: newRuns, wickets: newWickets, overs: newOvers, runRate: newRR },
+  };
   if (!match.score[bowling]) match.score[bowling] = { runs: 0, wickets: 0, overs: '0.0', runRate: 0 };
   match.markModified('score');
   match.striker = nextStriker;
@@ -275,12 +383,11 @@ export async function generateNextBall(match) {
     await scorePredictions(matchId, innings, overIndex);
   }
 
-  // chase/innings end
-  const refreshed = await Match.findOne({ matchId });
-  const target = refreshed.target;
-  const chaseDone = innings === 2 && target && newRuns >= target;
-  if (chaseDone || newWickets >= 10 || newLegalBalls >= match.oversLimit * 6) {
-    await endInningsOrMatch(await Match.findOne({ matchId }));
+  const allOut = newWickets >= 10 || (ballDoc.isWicket && nextStriker === null);
+  const oversDone = newLegalBalls >= (match.oversLimit || 20) * 6;
+  const chaseDone = match.innings === 2 && match.target != null && newRuns >= match.target;
+  if (allOut || oversDone || chaseDone) {
+    await endInningsOrMatch(match);
   }
 
   return ballDoc;

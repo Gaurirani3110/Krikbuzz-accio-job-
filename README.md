@@ -1,42 +1,56 @@
 # Krikbuzz Live
 
-**Tagline:** Every Ball. Every Fan. Every Moment.
+A live cricket match-centre demo: one always-live match, one ball every 3 seconds, real-time sync, predictions, chat, and a match Q&A grounded in stored match data.
 
-Full-stack real-time cricket platform (AccioJob AI Open).
+## What it includes
+- **Live match hub (mobile-first):** score, current ball, this over, on-field players, commentary feed, scorecard, squads.
+- **Predictions:** predict next-over run bucket (0-5 / 6-10 / 11+). Exact = 10 pts, adjacent = 3, one pick per fan per over, locks on over start.
+- **Leaderboard:** points/rank updated from scored predictions.
+- **Fan chat:** realtime room chat with moderation + rate limit (5 msgs / 10s).
+- **Match Q&A:** asks questions answered from stored match/ball/scorecard data only (rules engine; optional Gemini on server when configured).
+- **Auth:** demo fan (fresh guest), signup/login, admin demo.
+- **Admin demo controls:** simulate next ball, reset demo (keeps sequence increasing).
+- **PWA/offline:** service worker caches app shell + last scorecard; offline scorecard page.
+- **Push (optional):** wicket alerts via Web Push; VAPID keys are auto-generated locally and configurable via env for production.
+- **No commits made by this agent.**
 
-## Structure
-- `backend/` — Node.js + Express + MongoDB + WebSockets + JWT (+ optional Gemini)
-- `frontend/` — React + Vite + Tailwind CSS
+## Repo layout
+- `web/` - Next.js frontend (App Router)
+- `backend/` - Express + MongoDB + WebSocket backend
+- `ARCHITECTURE.md` - detailed frontend/backend implementation notes
 
-## Quick start
+## Run locally
 
-### Backend
+### 1) Backend
 ```bash
 cd backend
+cp .env.example .env   # Windows: copy .env.example .env
 npm install
-cp .env.example .env   # Windows: Copy-Item .env.example .env
 npm run dev
 ```
-Runs on `http://localhost:8000` (`/api/health`).
+Backend default: `http://localhost:8000`
 
-### Frontend
+Required env: `MONGO_URI`, `JWT_SECRET` (see `backend/.env.example`).
+
+### 2) Frontend
 ```bash
-cd frontend
+cd web
+cp .env.example .env.local
 npm install
-cp .env.example .env   # optional
 npm run dev
 ```
-Runs on `http://localhost:5173`.
+Frontend default: `http://localhost:3000`
 
-## Key features
-- JWT auth (fan/admin), protected routes
-- Demo match `demo` simulated every 3 seconds (DEMO DATA labeled)
-- Ball-by-ball storage with increasing `seq`, score computed from deliveries
-- WebSocket `/ws?matchId=demo&since=<seq>` with reconnect catch-up
-- Predictions (lock before over start, 10/3 scoring), leaderboard
-- Real-time chat (rate limit 5/10s, moderation blocks with 422)
-- Ask Match AI grounded in stored match data (Gemini optional fallback)
+Set `NEXT_PUBLIC_API_BASE_URL=http://localhost:8000` and `NEXT_PUBLIC_WS_URL=ws://localhost:8000` (or matching host).
 
-## Config
-- `backend/.env`: `MONGODB_URI`, `JWT_SECRET`, optional `GEMINI_API_KEY`
-- Make a user admin by setting `role: "admin"` in MongoDB `users` collection.
+## Tests (backend)
+```bash
+cd backend
+npm test
+npm run test:contract
+```
+
+## Notes
+- Demo match id is always `demo`. Simulator emits 1 ball every ~3s and loops innings in place.
+- Reset clears score/chat/predictions/summaries but keeps `lastSeq` increasing (safe reconnect).
+- Player photos (where shown) are correctly mapped, licensed Wikimedia Commons images; other artwork is generic demo imagery. See `/about` for credits.
