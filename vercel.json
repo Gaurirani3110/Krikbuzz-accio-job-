@@ -1,0 +1,26 @@
+{
+  "framework": "nextjs",
+  "installCommand": "npm --prefix web install",
+  "buildCommand": "npm --prefix web run build",
+  "outputDirectory": "web/.next",
+  "cleanUrls": true,
+  "trailingSlash": false,
+  "headers": [
+    {
+      "source": "/sw.js",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" },
+        { "key": "Service-Worker-Allowed", "value": "/" }
+      ]
+    }
+  ],
+  "rewrites": [
+    { "source": "/index.html", "destination": "/" },
+    { "source": "/home", "destination": "/" },
+    { "source": "/landing", "destination": "/" },
+    { "source": "/match-centre", "destination": "/" },
+    { "source": "/ask-ai", "destination": "/" },
+    { "source": "/predictions", "destination": "/" },
+    { "source": "/settings", "destination": "/" }
+  ]
+}

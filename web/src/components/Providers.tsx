@@ -7,6 +7,7 @@ import BottomNav from '@/components/BottomNav';
 import OverlayHost from '@/components/overlays/OverlayHost';
 import GlobalScoreStrip from '@/components/GlobalScoreStrip';
 import AskChatBubble from '@/components/AskChatBubble';
+import { syncPush } from '@/lib/push';
 
 export default function Providers({ children }: { children: React.ReactNode }) {
   const initPrefs = useKrikStore(s => s.initPrefs);
@@ -15,6 +16,9 @@ export default function Providers({ children }: { children: React.ReactNode }) {
   const startLive = useKrikStore(s => s.startLive);
   const stopLive = useKrikStore(s => s.stopLive);
   const setOffline = useKrikStore(s => s.setOffline);
+  const authReady = useKrikStore(s => s.authReady);
+  const token = useKrikStore(s => s.token);
+  const publicKey = useKrikStore(s => s.pushStatus.publicKey);
 
   useEffect(() => {
     initPrefs();
@@ -26,7 +30,8 @@ export default function Providers({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    if ('serviceWorker' in navigator && process.env.NODE_ENV === 'production') {
+    // Register in dev too so Web Push can be tested on localhost.
+    if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js').catch(() => { /* optional */ });
     }
     const onOnline = () => setOffline(false);
@@ -39,6 +44,10 @@ export default function Providers({ children }: { children: React.ReactNode }) {
       window.removeEventListener('offline', onOffline);
     };
   }, [setOffline]);
+
+  useEffect(() => {
+    if (authReady && publicKey) void syncPush(token, publicKey);
+  }, [authReady, token, publicKey]);
 
   return (
     <MotionConfig reducedMotion="user">

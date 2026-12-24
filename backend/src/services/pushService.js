@@ -56,7 +56,11 @@ async function sendToSubscriptions(subs, payload) {
       sent += 1;
     } catch (e) {
       failed += 1;
-      if (e?.statusCode === 404 || e?.statusCode === 410) {
+      console.warn('[push] delivery failed:', e?.statusCode || '', e?.message || e);
+      // 404/410 = expired subscription; 400/401 often means keys changed
+      // (e.g. ephemeral VAPID keys after a backend restart). Drop so the
+      // client can re-subscribe with the current public key.
+      if ([400, 401, 404, 410].includes(e?.statusCode)) {
         await PushSubscription.deleteOne({ endpoint: sub.endpoint }).catch(() => {});
       }
     }

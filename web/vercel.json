@@ -1,0 +1,29 @@
+{
+  "framework": "nextjs",
+  "cleanUrls": true,
+  "trailingSlash": false,
+  "headers": [
+    {
+      "source": "/sw.js",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" },
+        { "key": "Service-Worker-Allowed", "value": "/" }
+      ]
+    },
+    {
+      "source": "/manifest.webmanifest",
+      "headers": [
+        { "key": "Content-Type", "value": "application/manifest+json" }
+      ]
+    }
+  ],
+  "rewrites": [
+    { "source": "/index.html", "destination": "/" },
+    { "source": "/home", "destination": "/" },
+    { "source": "/landing", "destination": "/" },
+    { "source": "/match-centre", "destination": "/" },
+    { "source": "/ask-ai", "destination": "/" },
+    { "source": "/predictions", "destination": "/" },
+    { "source": "/settings", "destination": "/" }
+  ]
+}

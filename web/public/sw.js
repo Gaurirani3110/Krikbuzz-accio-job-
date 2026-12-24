@@ -72,18 +72,17 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Same-origin static assets: cache first, then network and cache it.
+  // Same-origin static assets: network first with cached fallback.
+  // Network first avoids serving stale dev/HMR chunks while still working offline.
   if (url.origin === self.location.origin) {
     event.respondWith((async () => {
       const cache = await caches.open(RUNTIME);
-      const hit = await cache.match(req);
-      if (hit) return hit;
       try {
         const fresh = await fetch(req);
         if (fresh.ok) cache.put(req, fresh.clone()).catch(() => {});
         return fresh;
       } catch {
-        return Response.error();
+        return (await cache.match(req)) || Response.error();
       }
     })());
   }
